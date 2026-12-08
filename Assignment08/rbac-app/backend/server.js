@@ -1,0 +1,216 @@
+
+require("dotenv").config();
+
+const express = require("express");
+const mongoose = require("mongoose");
+const cors = require("cors");
+
+const {
+    fail,
+    detail
+} = require("./utils/http");
+
+const app = express();
+
+
+// ========================================
+// CORS
+// ========================================
+
+const allowed = (process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map(s => s.trim())
+    .filter(Boolean);
+
+app.use(cors({
+    origin: (origin, cb) => {
+        cb(null, !origin || allowed.includes(origin));
+    },
+
+    methods: [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+    ],
+
+    allowedHeaders: [
+        "Authorization",
+        "Content-Type"
+    ],
+
+    exposedHeaders: [
+        "Location"
+    ]
+}));
+
+
+// ========================================
+// JSON BODY
+// ========================================
+
+app.use(express.json({
+    limit: "100kb"
+}));
+
+
+// ========================================
+// ROUTES
+// ========================================
+
+app.use(
+    "/api/v1",
+    require("./routes/auth")
+);
+
+app.use(
+    "/api/v1/users",
+    require("./routes/users")
+);
+
+app.use(
+    "/api/v1/roles",
+    require("./routes/roles")
+);
+
+app.use(
+    "/api/v1/permissions",
+    require("./routes/permissions")
+);
+
+
+// ========================================
+// ENDPOINT NOT FOUND
+// ========================================
+
+app.use((req, res) => {
+    return fail(
+        res,
+        404,
+        "ENDPOINT_NOT_FOUND",
+        `Không có endpoint ${req.method} ${req.path}.`
+    );
+});
+
+
+// ========================================
+// ERROR HANDLER
+// ========================================
+
+app.use((err, req, res, next) => {
+
+    if (res.headersSent) {
+        return next(err);
+    }
+
+    // JSON sai cu phap
+    if (err.type === "entity.parse.failed") {
+        return fail(
+            res,
+            400,
+            "MALFORMED_JSON",
+            "Body không phải JSON hợp lệ."
+        );
+    }
+
+    // Loi validation cua Mongoose
+    if (err.name === "ValidationError") {
+        const details = Object.values(
+            err.errors
+        ).map(e =>
+            detail(
+                e.path,
+                e.kind === "required"
+                    ? "REQUIRED"
+                    : "INVALID_VALUE",
+                e.message
+            )
+        );
+
+        return fail(
+            res,
+            400,
+            "VALIDATION_ERROR",
+            "Dữ liệu đầu vào không hợp lệ.",
+            details
+        );
+    }
+
+    // Loi trung unique index
+    if (err.code === 11000) {
+        const fields = Object.keys(
+            err.keyPattern || err.keyValue || {}
+        );
+
+        if (fields.includes("email")) {
+            return fail(
+                res,
+                409,
+                "EMAIL_ALREADY_EXISTS",
+                "Email đã được sử dụng."
+            );
+        }
+
+        if (fields.includes("code")) {
+            return fail(
+                res,
+                409,
+                "ROLE_CODE_EXISTS",
+                "Mã vai trò đã tồn tại."
+            );
+        }
+
+        return fail(
+            res,
+            409,
+            "CONFLICT",
+            "Dữ liệu bị trùng."
+        );
+    }
+
+    // Loi he thong
+    console.error(err);
+
+    return fail(
+        res,
+        500,
+        "INTERNAL_ERROR",
+        "Đã có lỗi phía server. Vui lòng thử lại sau."
+    );
+});
+
+
+// ========================================
+// CONNECT DATABASE AND START SERVER
+// ========================================
+
+const PORT = Number(
+    process.env.PORT || 3001
+);
+
+async function startServer() {
+    try {
+        await mongoose.connect(
+            process.env.MONGODB_URI
+        );
+
+        console.log("Connected to MongoDB");
+
+        app.listen(PORT, () => {
+            console.log(
+                `Server running on http://localhost:${PORT}`
+            );
+        });
+
+    } catch (err) {
+        console.error(
+            "MongoDB Error:",
+            err.message
+        );
+
+        process.exit(1);
+    }
+}
+
+startServer();
