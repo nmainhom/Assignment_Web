@@ -376,7 +376,7 @@ const {
     useRef
 } = React;
 
-const API_BASE = "http://localhost:3001/api/v1";
+const API_BASE = "https://rbac-app-backend-ab74.onrender.com/api/v1";
 
 const TOKEN_KEY = "rbac_token";
 
@@ -393,7 +393,7 @@ const setToken = (token) => {
 
 const api = axios.create({
     baseURL: API_BASE,
-    timeout: 10000
+    timeout: 90000
 });
 
 // Tự động gắn Bearer Token
